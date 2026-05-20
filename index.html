@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mario VS Celebridades - Maromba & Felca Edition</title>
+    <style>
+        body { 
+            margin: 0; padding: 0; background: #000; overflow: hidden; 
+            touch-action: none; font-family: 'Courier New', Courier, monospace; user-select: none;
+        }
+        #game-container { position: relative; width: 100vw; height: 100vh; display: flex; flex-direction: column; }
+        canvas { display: block; width: 100vw; height: 65vh; image-rendering: pixelated; }
+        #hud {
+            position: absolute; top: 10px; left: 10px; color: white; font-size: 14px;
+            font-weight: bold; text-shadow: 2px 2px #000; z-index: 5; display: none;
+        }
+        #pop-energetico {
+            position: absolute; top: 20%; left: 50%; transform: translate(-50%, -50%);
+            color: #ff00ff; font-size: 26px; font-weight: bold; font-family: 'Impact', sans-serif;
+            text-align: center; text-shadow: 4px 4px #000, -2px -2px 0 #fff; z-index: 8; display: none;
+            animation: tremer 0.1s infinite;
+        }
+        @keyframes tremer {
+            0% { transform: translate(-52%, -50%) rotate(-3deg); }
+            50% { transform: translate(-48%, -47%) rotate(3deg); }
+            100% { transform: translate(-50%, -53%) rotate(0deg); }
+        }
+        .tela-overlay {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 65vh;
+            background: rgba(0,0,0,0.95); display: flex; flex-direction: column;
+            justify-content: center; align-items: center; color: white; z-index: 10; text-align: center;
+        }
+        .menu-btn {
+            background: #e52521; color: white; border: 3px solid white;
+            padding: 10px 20px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 10px;
+        }
+        .seletor-fase-100 { margin: 15px 0; display: flex; gap: 8px; align-items: center; }
+        .seletor-fase-100 input { 
+            width: 60px; padding: 5px; font-size: 16px; text-align: center; 
+            border: 2px solid #fff; background: #222; color: #fff;
+        }
+        #controles {
+            height: 35vh; background: #111; display: flex; justify-content: space-between;
+            align-items: center; padding: 0 40px; box-sizing: border-box; border-top: 4px solid #333;
+        }
+        .D-pad { display: flex; gap: 20px; }
+        .btn {
+            width: 75px; height: 75px; background: #e52521; border: 3px solid #fff;
+            border-radius: 50%; display: flex; justify-content: center; align-items: center;
+            color: white; font-size: 28px; font-weight: bold; box-shadow: 0 6px #a31411;
+        }
+        .btn:active { transform: translateY(4px); box-shadow: 0 2px #a31411; }
+        .btn-blue { background: #0026ff; box-shadow: 0 6px #0018a3; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="hud">
+        FASE: <span id="fase-txt">1</span>/100 | MOEDAS: <span id="score">0</span> | VIDAS: <span id="vidas">3</span> | ESCUDO: <span id="escudo-txt">OFF</span>
+    </div>
+
+    <div id="pop-energetico">SABOR ENERGÉTICO!<br>MANSÃO MAROMBA!</div>
+
+    <div id="menu-principal" class="tela-overlay">
+        <h1 style="color: #fcc018; font-size: 24px; text-shadow: 3px 3px #e52521; margin: 0;">MARIO VS CELEBRIDADES</h1>
+        <p style="color: #bbb; font-size: 10px; margin: 5px 0;">UPGRADE: DROPS ESPECIAIS DO TOGURO E FELCA!</p>
+        
+        <div class="seletor-fase-100">
+            <label>ESCOLHA UMA FASE (1-100):</label>
+            <input type="number" id="input-fase" min="1" max="100" value="1">
+        </div>
+
+        <button class="menu-btn" onclick="iniciarJogoComSelecao()">INICIAR JOGO</button>
+    </div>
+
+    <div id="tela-gameover" class="tela-overlay" style="display: none;">
+        <h1 style="color: #e52521; font-size: 40px;">GAME OVER</h1>
+        <button class="menu-btn" onclick="voltarAoMenu()">MENU PRINCIPAL</button>
+    </div>
+
+    <div id="tela-vitoria" class="tela-overlay" style="display: none;">
+        <h1 style="color: #00a800; font-size: 32px;">CONQUISTOU AS 100 FASES!</h1>
+        <button class="menu-btn" onclick="voltarAoMenu()">VOLTAR AO MENU</button>
+    </div>
+
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+
+    <div id="controles">
+        <div class="D-pad">
+            <div class="btn" id="left">◀</div>
+            <div class="btn" id="right">▶</div>
+        </div>
+        <div class="btn btn-blue" id="jump">A</div>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+
+const hud = document.getElementById("hud");
+const menuPrincipal = document.getElementById("menu-principal");
+const telaGameOver = document.getElementById("tela-gameover");
+const telaVitoria = document.getElementById("tela-vitoria");
+const scoreElement = document.getElementById("score");
+const vidasElement = document.getElementById("vidas");
+const faseTxtElement = document.getElementById("fase-txt");
+const escudoTxtElement = document.getElementById("escudo-txt");
+const popEnergetico = document.getElementById("pop-energetico");
+
+const GRAVIDADE = 0.6;
+const ACELERACAO = 0.5;
+const ATRITO = 0.85;
+const VELOCIDADE_MAX_X = 5;
+const FORCA_PULO = -12;
+
+let estadoJogo = "MENU"; 
+let faseAtual = 1;
+let score = 0;
+let vidas = 3;
+let timerEnergetico = 0;
+let tremorTela = 0;
+let anguloEscudo = 0;
+
+// Sistema de Som Dinâmico via Web Audio API
+let audioCtx = null;
+
+function inicializarAudio() {
+    if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+}
+
+function tocarSomPulo() {
+    inicializarAudio();
+    let osc = audioCtx.createOscillator();
+    let gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(600, audioCtx.currentTime + 0.15);
+    gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.18);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + 0.18);
+}
+
+function tocarSomEnergetico() {
+    inicializarAudio();
+    let notas = [261.6, 329.6, 392.0, 523.3, 784.0];
+    notas.forEach((freq, index) => {
+        let osc = audioCtx.createOscillator();
+        let gain = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime + (index * 0.05));
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.5, audioCtx.currentTime + (index * 0.05) + 0.2);
+        gain.gain.setValueAtTime(0.15, audioCtx.currentTime + (index * 0.05));
+        gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + (index * 0.05) + 0.25);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(audioCtx.currentTime + (index * 0.05)); osc.stop(audioCtx.currentTime + (index * 0.05) + 0.25);
+    });
+}
+
+function tocarSomEscudo() {
+    inicializarAudio();
+    let osc = audioCtx.createOscillator();
+    let gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+    osc.frequency.linearRampToValueAtTime(900, audioCtx.currentTime + 0.4);
+    gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + 0.4);
+}
+
+function tocarSomCrianca() {
+    inicializarAudio();
+    let osc = audioCtx.createOscillator();
+    let gain = audioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+    osc.frequency.linearRampToValueAtTime(1000, audioCtx.currentTime + 0.1);
+    gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.10);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+}
+
+function tocarSomDano() {
+    inicializarAudio();
+    let osc = audioCtx.createOscillator();
+    let gain = audioCtx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+    osc.frequency.linearRampToValueAtTime(80, audioCtx.currentTime + 0.3);
+    gain.gain.setValueAtTime(0.4, audioCtx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+}
+
+const player = {
+    x: 50, y: 300, width: 24, height: 32, 
+    velX: 0, velY: 0, noChao: false,
+    olhandoPara: 'direita', grande: false, piscando: 0,
+    temEscudo: false
+};
+
+const camera = { x: 0 };
+const inputs = { left: false, right: false, jump: false };
+let nivelAtivo = {};
+let projeteisRambo = [];
+let garrafasMaromba = [];
+let criancasAliadas = [];
+
+function gerarFaseProcedural(numeroFase) {
+    let restos = numeroFase % 5;
+    let bg, corBlk, tipoBioma;
+
+    if (restos === 1) { tipoBioma = "GRAMA"; bg = "#5c94fc"; corBlk = "#b84418"; } 
+    else if (restos === 2) { tipoBioma = "NOITE"; bg = "#000000"; corBlk = "#4868d8"; } 
+    else if (restos === 3) { tipoBioma = "CASTELO"; bg = "#000000"; corBlk = "#666666"; } 
+    else if (restos === 4) { tipoBioma = "DESERTO"; bg = "#f8b800"; corBlk = "#a85800"; } 
+    else { tipoBioma = "GELO"; bg = "#80d0f0"; corBlk = "#0098d8"; }
+    
+    let fimDoMapaX = 1200 + (numeroFase * 40);
+    let plataformas = [];
+    let cursorX = 0;
+
+    while(cursorX < fimDoMapaX + 300) {
+        let larguraChao = 300 + Math.random() * 400;
+        let buraco = 65 + (numeroFase % 4) * 15; 
+        
+        plataformas.push({ x: cursorX, y: 360, width: larguraChao, height: 40, tipo: 'chao' });
+        
+        if(cursorX > 100) {
+            plataformas.push({ x: cursorX + 50, y: 232, width: 32, height: 32, tipo: 'surpresa', item: 'cogumelo', atingido: false });
+            plataformas.push({ x: cursorX + 82, y: 232, width: 32, height: 32, tipo: 'bloco' });
+            plataformas.push({ x: cursorX + 114, y: 232, width: 32, height: 32, tipo: 'surpresa', item: 'moeda', atingido: false });
+            
+            if(numeroFase > 1 && Math.random() > 0.4) {
+                let corCano = "#00a800";
+                if(tipoBioma === "DESERTO") corCano = "#a84400";
+                plataformas.push({ x: cursorX + 200, y: 264, width: 64, height: 96, tipo: 'cano', temPlanta: true, plantaY: 0, plantaTimer: Math.random()*100, corCano: corCano });
+            }
+        }
+        cursorX += larguraChao + buraco; 
+    }
+
+    let inimigos = [];
+    let qtdInimigos = 5 + Math.floor(numeroFase / 2);
+    
+    for (let i = 0; i < qtdInimigos; i++) {
+        let posInimigoX = 350 + (i * (fimDoMapaX / qtdInimigos)) + Math.random() * 60;
+        let sorteio = (i + numeroFase) % 9; 
+        let tipoInimigo = "neymar";
+        let velInimigo = -(1.2 + (numeroFase * 0.05));
+        let inimigoW = 24; let inimigoH = 42; let vidaInimigo = 1;
+
+        if (sorteio === 1) { tipoInimigo = "vinijr"; velInimigo *= 1.4; } 
+        else if (sorteio === 2) { tipoInimigo = "rambo"; velInimigo *= 0.7; } 
+        else if (sorteio === 3) { tipoInimigo = "toguro"; velInimigo *= 0.8; inimigoW = 28; inimigoH = 46; vidaInimigo = 2; } 
+        else if (sorteio === 4) { tipoInimigo = "pele"; velInimigo *= 1.1; inimigoH = 44; } 
+        else if (sorteio === 5) { tipoInimigo = "felca"; velInimigo *= 1.5; inimigoW = 24; inimigoH = 40; } 
+        else if (sorteio === 6) { tipoInimigo = "ronaldo"; velInimigo *= 0.9; inimigoW = 28; inimigoH = 44; } 
+        else if (sorteio === 7) { tipoInimigo = "bitelo"; velInimigo *= 0.5; inimigoW = 42; inimigoH = 58; vidaInimigo = 3; } 
+        else if (sorteio === 8) { tipoInimigo = "zidane"; velInimigo *= 0.8; inimigoW = 24; inimigoH = 44; }
+
+        inimigos.push({
+            x: posInimigoX, y: 300, width: inimigoW, height: inimigoH,
+            velX: velInimigo, velY: 0, tipo: tipoInimigo, vivo: true, hp: vidaInimigo, maxHp: vidaInimigo,
+            noChaoInimigo: false, timerPuloPele: Math.random() * 50, rolando: false, timerRolagem: 0, angulo: 0, 
+            cooldownTiro: Math.random() * 120, timerFelca: Math.random() * 60, ronaldoModoBola: false, 
+            ronaldoTimer: Math.random() * 100, timerBitelo: Math.random() * 80, zidaneCarregando: false
+        });
+    }
+
+    return {
+        background: bg, corBloco: corBlk, fimX: fimDoMapaX, bioma: tipoBioma,
+        plataformas: plataformas, inimigos: inimigos, cogumelos: []
+    };
+}
+
+function iniciarJogoComSelecao() {
+    inicializarAudio();
+    let inputVal = parseInt(document.getElementById("input-fase").value);
+    if(isNaN(inputVal) || inputVal < 1) inputVal = 1;
+    if(inputVal > 100) inputVal = 100;
+    
+    faseAtual = inputVal; estadoJogo = "JOGANDO"; score = 0; vidas = 3;
+    player.grande = false; player.temEscudo = false;
+    ajustarTamanhoMario(); carregarFase(faseAtual);
+    
+    menuPrincipal.style.display = "none"; telaGameOver.style.display = "none"; telaVitoria.style.display = "none";
+    hud.style.display = "block";
+}
+
+function carregarFase(numFase) {
+    if(numFase > 100) {
+        estadoJogo = "VITORIA"; hud.style.display = "none"; telaVitoria.style.display = "flex"; return;
+    }
+    nivelAtivo = gerarFaseProcedural(numFase);
+    canvas.style.background = nivelAtivo.background;
+    projeteisRambo = []; garrafasMaromba = []; criancasAliadas = [];
+    player.x = 50; player.y = 100; player.velX = 0; player.velY = 0; camera.x = 0;
+    atualizarHud();
+}
+
+function atualizarHud() {
+    scoreElement.innerText = score; vidasElement.innerText = vidas; faseTxtElement.innerText = faseAtual;
+    escudoTxtElement.innerText = player.temEscudo ? "ON (1 HIT)" : "OFF";
+    escudoTxtElement.style.color = player.temEscudo ? "#00ffff" : "#fff";
+}
+
+function ajustarTamanhoMario() {
+    if (player.grande) { player.height = 44; player.width = 24; } 
+    else { player.height = 32; player.width = 24; }
+}
+
+window.addEventListener("keydown", e => {
+    if (estadoJogo !== "JOGANDO") return;
+    if (e.code === "ArrowLeft") inputs.left = true;
+    if (e.code === "ArrowRight") inputs.right = true;
+    if (e.code === "ArrowUp" || e.code === "Space") inputs.jump = true;
+});
+window.addEventListener("keyup", e => {
+    if (e.code === "ArrowLeft") inputs.left = false;
+    if (e.code === "ArrowRight") inputs.right = false;
+    if (e.code === "ArrowUp" || e.code === "Space") inputs.jump = false;
+});
+function bindTouch(id, acao) {
+    const el = document.getElementById(id);
+    el.addEventListener("touchstart", (e) => { e.preventDefault(); if(estadoJogo === "JOGANDO") inputs[acao] = true; });
+    el.addEventListener("touchend", (e) => { e.preventDefault(); inputs[acao] = false; });
+}
+bindTouch("left", "left"); bindTouch("right", "right"); bindTouch("jump", "jump");
+
+function verificarColisao(a, b) {
+    return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+function loop() {
+    if (estadoJogo === "JOGANDO") updateFisica();
+    renderizarDesenhos();
+    requestAnimationFrame(loop);
+}
+
+function updateFisica() {
+    if (player.piscando > 0) player.piscando--;
+    if (tremorTela > 0) tremorTela--;
+    anguloEscudo += 0.08;
+    
+    if (timerEnergetico > 0) {
+        timerEnergetico--;
+        if (timerEnergetico === 0) popEnergetico.style.display = "none";
+    }
+
+    if (inputs.right) {
+        if (player.velX < VELOCIDADE_MAX_X) player.velX += ACELERACAO;
+        player.olhandoPara = 'direita';
+    } else if (inputs.left) {
+        if (player.velX > -VELOCIDADE_MAX_X) player.velX -= ACELERACAO;
+        player.olhandoPara = 'esquerda';
+    } else {
+        player.velX *= ATRITO;
+    }
+
+    player.velY += GRAVIDADE;
+    if (inputs.jump && player.noChao) { player.velY = FORCA_PULO; player.noChao = false; tocarSomPulo(); }
+
+    player.x += player.velX; if (player.x < 0) player.x = 0;
+    player.y += player.velY;
+    if (player.y > canvas.height) { processarDanoJogador(); return; }
+    player.noChao = false;
+    
+    // Plataformas colisão
+    for (let plat of nivelAtivo.plataformas) {
+        if (verificarColisao(player, plat)) {
+            if (player.velY < 0 && (player.y - player.velY) >= plat.y + plat.height) {
+                player.y = plat.y + plat.height; player.velY = 0;
+                if (plat.tipo === 'surpresa' && !plat.atingido) {
+                    plat.atingido = true;
+                    if (plat.item === 'cogumelo') nivelAtivo.cogumelos.push({ x: plat.x + 4, y: plat.y - 24, width: 24, height: 24, velX: 2, velY: 0 });
+                    else if (plat.item === 'moeda') { score += 200; atualizarHud(); }
+                }
+            }
+            else if (player.velY > 0 && (player.y + player.height - player.velY) <= plat.y) {
+                player.y = plat.y - player.height; player.velY = 0; player.noChao = true;
+            }
+            else if (player.velX > 0 && (player.x + player.width - player.velX) <= plat.x) { player.x = plat.x - player.width; player.velX = 0; }
+            else if (player.velX < 0 && (player.x - player.velX) >= plat.x + plat.width) { player.x = plat.x + plat.width; player.velX = 0; }
+        }
+
+        if (plat.tipo === 'cano' && plat.temPlanta) {
+            plat.plantaTimer++; plat.plantaY = Math.sin(plat.plantaTimer * 0.03) * 35;
+            let areaPlanta = { x: plat.x + 12, y: plat.y - 30 + (plat.plantaY < 0 ? -plat.plantaY : 0), width: 40, height: 30 };
+            if (plat.plantaY < 5 && verificarColisao(player, areaPlanta)) { processarDanoJogador(); }
+        }
+    }
+
+    // Cogumelos
+    for (let cogumelo of nivelAtivo.cogumelos) {
+        cogumelo.velY += GRAVIDADE; cogumelo.x += cogumelo.velX; cogumelo.y += cogumelo.velY;
+        for (let plat of nivelAtivo.plataformas) {
+            if (verificarColisao(cogumelo, plat)) {
+                if (cogumelo.velY > 0 && (cogumelo.y + cogumelo.height - cogumelo.velY) <= plat.y) { cogumelo.y = plat.y - cogumelo.height; cogumelo.velY = 0; } 
+                else { cogumelo.velX *= -1; }
+            }
+        }
+        if (verificarColisao(player, cogumelo)) {
+            cogumelo.x = -9999;
+            if (!player.grande) { player.grande = true; player.y -= 12; ajustarTamanhoMario(); }
+            score += 1000; atualizarHud();
+        }
+    }
+
+    // Projéteis Rambo
+    for (let i = projeteisRambo.length - 1; i >= 0; i--) {
+        let proj = projeteisRambo[i]; proj.x += proj.velX;
+        if(verificarColisao(player, proj)) { processarDanoJogador(); projeteisRambo.splice(i, 1); continue; }
+        if(Math.abs(proj.x - player.x) > 600) { projeteisRambo.splice(i, 1); }
+    }
+
+    // Garrafas Mansão Maromba Dropadas
+    for (let i = garrafasMaromba.length - 1; i >= 0; i--) {
+        let g = garrafasMaromba[i]; g.velY += GRAVIDADE; g.y += g.velY;
+        for (let plat of nivelAtivo.plataformas) {
+            if (verificarColisao(g, plat) && g.velY > 0) { g.y = plat.y - g.height; g.velY = 0; }
+        }
+        if (verificarColisao(player, g)) {
+            player.temEscudo = true; tocarSomEscudo(); atualizarHud();
+            garrafasMaromba.splice(i, 1);
+        }
+    }
+
+    // Crianças Aliadas (Spawnadas pelo Felca)
+    for (let i = criancasAliadas.length - 1; i >= 0; i--) {
+        let c = criancasAliadas[i]; c.velY += GRAVIDADE; c.x += c.velX; c.y += c.velY;
+        c.animTimer += 0.2;
+        
+        let chaoCrianca = false;
+        for (let plat of nivelAtivo.plataformas) {
+            if (verificarColisao(c, plat)) {
+                if (c.velY > 0 && (c.y + c.height - c.velY) <= plat.y) { c.y = plat.y - c.height; c.velY = 0; chaoCrianca = true; } 
+                else { c.velX *= -1; }
+            }
+        }
+        // Pula aleatoriamente se estiver no chão
+        if (chaoCrianca && Math.random() < 0.02) { c.velY = -8; }
+
+        // Colisão da Criança contra Inimigos
+        for(let inimigo of nivelAtivo.inimigos) {
+            if (inimigo.vivo && !inimigo.rolando && verificarColisao(c, inimigo)) {
+                inimigo.rolando = true; inimigo.velY = -6; inimigo.velX = c.velX * 1.5;
+                score += 400;
+                c.hp--; // Criança absorve o impacto
+                break;
+            }
+        }
+
+        if (c.hp <= 0 || c.y > canvas.height || Math.abs(c.x - player.x) > 800) { criancasAliadas.splice(i, 1); }
+    }
+
+    // Inimigos loop principal
+    for (let inimigo of nivelAtivo.inimigos) {
+        if (!inimigo.vivo) continue;
+
+        if (inimigo.rolando) {
+            inimigo.timerRolagem++; inimigo.angulo += 0.25; inimigo.x += inimigo.velX * 2; inimigo.y += inimigo.velY; inimigo.velY += 0.5;
+            if (inimigo.timerRolagem > 70 || inimigo.y > canvas.height) { inimigo.vivo = false; } continue;
+        }
+
+        if (inimigo.noChaoInimigo && !inimigo.zidaneCarregando) {
+            let margemFrente = inimigo.velX > 0 ? inimigo.width + 5 : -5;
+            let sensorX = inimigo.x + margemFrente; let sensorY = inimigo.y + inimigo.height + 2;
+            let existeChaoFronteira = false;
+            for (let plat of nivelAtivo.plataformas) {
+                if (sensorX >= plat.x && sensorX <= plat.x + plat.width && sensorY >= plat.y && sensorY <= plat.y + plat.height) { existeChaoFronteira = true; break; }
+            }
+            if (!existeChaoFronteira) inimigo.velX *= -1;
+        }
+
+        inimigo.velY += GRAVIDADE; inimigo.x += inimigo.velX; inimigo.y += inimigo.velY;
+
+        if (inimigo.tipo === "zidane") {
+            let dist = Math.abs(player.x - inimigo.x);
+            if (!inimigo.zidaneCarregando && dist < 160 && Math.abs(player.y - inimigo.y) < 40) { inimigo.zidaneCarregando = true; inimigo.velX = (player.x < inimigo.x) ? -6.5 : 6.5; }
+            if (inimigo.zidaneCarregando && dist > 250) { inimigo.zidaneCarregando = false; inimigo.velX = (inimigo.velX > 0) ? 1.2 : -1.2; }
+        }
+        if (inimigo.tipo === "felca") { inimigo.timerFelca++; if (inimigo.timerFelca > 40) { if (Math.random() > 0.5) inimigo.velX *= -1; inimigo.timerFelca = 0; } }
+        if (inimigo.tipo === "ronaldo") { inimigo.ronaldoTimer++; if (!inimigo.ronaldoModoBola && inimigo.ronaldoTimer > 140) { inimigo.ronaldoModoBola = true; inimigo.ronaldoTimer = 0; inimigo.velX *= 2.5; } else if (inimigo.ronaldoModoBola && inimigo.ronaldoTimer > 80) { inimigo.ronaldoModoBola = false; inimigo.ronaldoTimer = 0; inimigo.velX /= 2.5; } if (inimigo.ronaldoModoBola) inimigo.angulo += 0.2; }
+        if (inimigo.tipo === "bitelo") { inimigo.timerBitelo++; if (inimigo.timerBitelo > 120 && inimigo.noChaoInimigo) { inimigo.velY = -7; inimigo.noChaoInimigo = false; inimigo.timerBitelo = 0; } }
+        if (inimigo.tipo === "pele") { inimigo.timerPuloPele++; if(inimigo.timerPuloPele > 65 && inimigo.noChaoInimigo) { inimigo.velY = -8.5; inimigo.noChaoInimigo = false; inimigo.timerPuloPele = 0; } }
+        if (inimigo.tipo === "rambo") { inimigo.cooldownTiro++; if(inimigo.cooldownTiro > 150) { let dirTiro = (player.x < inimigo.x) ? -4 : 4; projeteisRambo.push({ x: inimigo.x, y: inimigo.y + 12, width: 8, height: 4, velX: dirTiro }); inimigo.cooldownTiro = 0; } }
+
+        let antigoNoChao = inimigo.noChaoInimigo; inimigo.noChaoInimigo = false;
+        for (let plat of nivelAtivo.plataformas) {
+            if (verificarColisao(inimigo, plat)) {
+                if (inimigo.velY > 0 && (inimigo.y + inimigo.height - inimigo.velY) <= plat.y) { inimigo.y = plat.y - inimigo.height; inimigo.velY = 0; inimigo.noChaoInimigo = true; if (inimigo.tipo === "bitelo" && !antigoNoChao) tremorTela = 15; } 
+                else if (plat.tipo !== 'chao') { inimigo.velX *= -1; inimigo.x += inimigo.velX; }
+            }
+        }
+
+        if (verificarColisao(player, inimigo)) {
+            if (inimigo.tipo === "zidane" && inimigo.zidaneCarregando && !(player.velY > 0)) { processarDanoJogador(); player.velX = inimigo.velX * 2; }
+            else if (player.velY > 0 && (player.y + player.height - player.velY) <= inimigo.y + 18) {
+                if (inimigo.tipo === "ronaldo" && inimigo.ronaldoModoBola) { processarDanoJogador(); } 
+                else {
+                    player.velY = -8.5; 
+                    if (inimigo.hp > 1) { inimigo.hp--; inimigo.velX *= -1.5; score += 300; } 
+                    else {
+                        // RECOMPENSAS AO DERROTAR
+                        if (inimigo.tipo === "toguro") { 
+                            popEnergetico.style.display = "block"; timerEnergetico = 100; 
+                            tocarSomEnergetico();
+                            garrafasMaromba.push({ x: inimigo.x, y: inimigo.y, width: 14, height: 26, velY: -4 });
+                        }
+                        if (inimigo.tipo === "felca") {
+                            tocarSomCrianca();
+                            for(let c=0; c<3; c++) {
+                                criancasAliadas.push({ x: inimigo.x + (c*15), y: inimigo.y, width: 16, height: 24, velX: 3.5 + (c*0.5), velY: -5, hp: 1, animTimer: c, corCabelo: c===0?'#f00':c===1?'#0f0':'#ff0' });
+                            }
+                        }
+                        inimigo.rolando = true; inimigo.velY = -7; inimigo.velX = player.velX !== 0 ? player.velX * 1.5 : (inimigo.velX * -2);
+                        score += 500; atualizarHud();
+                    }
+                }
+            } else { processarDanoJogador(); }
+        }
+    }
+
+    if (player.x >= nivelAtivo.fimX) { faseAtual++; carregarFase(faseAtual); }
+    let centroFoco = player.x - canvas.width / 4; camera.x += (centroFoco - camera.x) * 0.1;
+    if (camera.x < 0) camera.x = 0;
+}
+
+function processarDanoJogador() {
+    if (player.piscando > 0) return;
+    if (player.temEscudo) {
+        player.temEscudo = false; player.piscando = 60; tocarSomDano(); atualizarHud(); return;
+    }
+    tocarSomDano();
+    if (player.grande) { player.grande = false; ajustarTamanhoMario(); player.piscando = 90; atualizarHud(); } 
+    else {
+        vidas--; atualizarHud();
+        if (vidas <= 0) { estadoJogo = "GAMEOVER"; hud.style.display = "none"; telaGameOver.style.display = "flex"; } 
+        else { player.x = 50; player.y = 100; player.velX = 0; player.velY = 0; camera.x = 0; }
+    }
+}
+
+function voltarAoMenu() {
+    estadoJogo = "MENU"; telaGameOver.style.display = "none"; telaVitoria.style.display = "none"; menuPrincipal.style.display = "flex";
+}
+
+function renderizarDesenhos() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (estadoJogo !== "JOGANDO") { ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height); return; }
+
+    ctx.save(); if (tremorTela > 0) { ctx.translate((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6); }
+    ctx.translate(-camera.x, 0);
+
+    // Mastro do final
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(nivelAtivo.fimX, 100, 4, 260);
+    ctx.fillStyle = "#00a800"; ctx.beginPath(); ctx.arc(nivelAtivo.fimX + 2, 100, 6, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = "#f8a800"; ctx.fillRect(nivelAtivo.fimX - 24, 120, 24, 16); 
+
+    // Desenhar cenário e blocos
+    for (let plat of nivelAtivo.plataformas) {
+        if (plat.tipo === 'chao') {
+            let corTopo = "#fcb43c", corFundo = "#d82800";
+            if(nivelAtivo.bioma === "NOITE") { corTopo = "#00a800"; corFundo = "#444444"; }
+            else if(nivelAtivo.bioma === "CASTELO") { corTopo = "#9c9c9c"; corFundo = "#444444"; }
+            ctx.fillStyle = corTopo; ctx.fillRect(plat.x, plat.y, plat.width, 12);
+            ctx.fillStyle = corFundo; ctx.fillRect(plat.x, plat.y + 12, plat.width, plat.height - 12);
+        } else if (plat.tipo === 'bloco' || plat.tipo === 'surpresa') {
+            ctx.fillStyle = plat.tipo === 'bloco' ? ""+nivelAtivo.corBloco : (plat.atingido ? "#9c4a00" : "#fc9c42");
+            ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+            ctx.strokeStyle = "#000"; ctx.lineWidth = 2; ctx.strokeRect(plat.x, plat.y, plat.width, plat.height);
+        } else if (plat.tipo === 'cano') {
+            ctx.fillStyle = plat.corCano; ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+            ctx.fillRect(plat.x - 4, plat.y, plat.width + 8, 24);
+        }
+    }
+
+    // Desenhar Garrafas Mansão Maromba
+    for(let g of garrafasMaromba) {
+        ctx.fillStyle = "#ff00ff"; ctx.fillRect(g.x, g.y, g.width, g.height); // Corpo da garrafa líquido roxo
+        ctx.fillStyle = "#000000"; ctx.fillRect(g.x + 3, g.y, g.width - 6, 4);   // Tampa preta
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(g.x, g.y + 8, g.width, 6);       // Rótulo da Mansão
+    }
+
+    // Desenhar Crianças Aliadas
+    for(let c of criancasAliadas) {
+        let bob = Math.sin(c.animTimer) * 2;
+        ctx.fillStyle = "#ffcc80"; ctx.fillRect(c.x + 2, c.y + bob + 2, c.width - 4, 8); // Cabeça
+        ctx.fillStyle = c.corCabelo; ctx.fillRect(c.x + 2, c.y + bob, c.width - 4, 3); // Boné colorido
+        ctx.fillStyle = "#00e676"; ctx.fillRect(c.x, c.y + bob + 10, c.width, 8);       // Camiseta de fã
+        ctx.fillStyle = "#2979ff"; ctx.fillRect(c.x + 2, c.y + bob + 18, c.width - 4, 6); // Shorts
+        ctx.strokeStyle = "#000"; ctx.lineWidth = 1; ctx.strokeRect(c.x, c.y + bob, c.width, c.height);
+    }
+
+    // Projéteis Rambo
+    ctx.fillStyle = "#fc9c42"; for(let proj of projeteisRambo) { ctx.fillRect(proj.x, proj.y, proj.width, proj.height); }
+    ctx.fillStyle = "#db0000"; for (let cog of nivelAtivo.cogumelos) { if(cog.x !== -9999) ctx.fillRect(cog.x, cog.y, cog.width, cog.height); }
+
+    // Inimigos
+    for (let inimigo of nivelAtivo.inimigos) {
+        if (!inimigo.vivo) continue;
+        ctx.save();
+        if (inimigo.rolando || (inimigo.tipo === "ronaldo" && inimigo.ronaldoModoBola)) {
+            ctx.translate(inimigo.x + inimigo.width / 2, inimigo.y + inimigo.height / 2); ctx.rotate(inimigo.angulo); ctx.translate(-(inimigo.x + inimigo.width / 2), -(inimigo.y + inimigo.height / 2));
+        }
+        let ex = inimigo.x, ey = inimigo.y, ew = inimigo.width, eh = inimigo.height;
+
+        if (inimigo.tipo === "neymar") {
+            ctx.fillStyle = "#ffeb3b"; ctx.fillRect(ex + 8, ey, 8, 6); ctx.fillStyle = "#e0a070"; ctx.fillRect(ex + 4, ey + 6, ew - 8, 10);
+            ctx.fillStyle = "#fdd835"; ctx.fillRect(ex + 2, ey + 16, ew - 4, 16); ctx.fillStyle = "#0d47a1"; ctx.fillRect(ex + 2, ey + 32, ew - 4, 10);
+        } else if (inimigo.tipo === "vinijr") {
+            ctx.fillStyle = "#111"; ctx.fillRect(ex + 2, ey, ew - 4, 8); ctx.fillStyle = "#3e2723"; ctx.fillRect(ex + 4, ey + 8, ew - 8, 10);
+            ctx.fillStyle = "#f5f5f5"; ctx.fillRect(ex + 2, ey + 18, ew - 4, 14); ctx.fillStyle = "#ffffff"; ctx.fillRect(ex + 2, ey + 32, ew - 4, 10);
+        } else if (inimigo.tipo === "rambo") {
+            ctx.fillStyle = "#111"; ctx.fillRect(ex + 2, ey + 4, ew - 4, 14); ctx.fillStyle = "#e53935"; ctx.fillRect(ex, ey, ew, 4);
+            ctx.fillStyle = "#ffcc80"; ctx.fillRect(ex + 3, ey + 8, ew - 6, 8); ctx.fillStyle = "#1b5e20"; ctx.fillRect(ex + 1, ey + 16, ew - 2, 26);
+        } else if (inimigo.tipo === "toguro") {
+            ctx.fillStyle = "#ffb74d"; ctx.fillRect(ex, ey + 10, ew, 18); ctx.fillStyle = "#ffe082"; ctx.fillRect(ex + 4, ey + 12, 6, 12);
+            ctx.fillStyle = "#ffb74d"; ctx.fillRect(ex + 6, ey + 2, ew - 12, 8); ctx.fillStyle = "#212121"; ctx.fillRect(ex + 8, ey + 4, ew - 16, 3);
+            ctx.fillStyle = "#1a1a1a"; ctx.fillRect(ex + 2, ey + 28, ew - 4, 18);
+        } else if (inimigo.tipo === "pele") {
+            ctx.fillStyle = "#ffd700"; ctx.fillRect(ex + 4, ey, ew - 8, 4); ctx.fillStyle = "#4e342e"; ctx.fillRect(ex + 4, ey + 4, ew - 8, 12);
+            ctx.fillStyle = "#ffeb3b"; ctx.fillRect(ex + 1, ey + 16, ew - 2, 16); ctx.fillStyle = "#ffffff"; ctx.fillRect(ex + 1, ey + 32, ew - 2, 12);
+        } else if (inimigo.tipo === "felca") {
+            ctx.fillStyle = "#111"; ctx.fillRect(ex, ey, ew, 12); ctx.fillStyle = "#fafafa"; ctx.fillRect(ex + 3, ey + 12, ew - 6, 12);
+            ctx.fillStyle = "#4a148c"; ctx.fillRect(ex + 4, ey + 14, 5, 4); ctx.fillRect(ex + 13, ey + 14, 5, 4);
+            ctx.fillStyle = "#311b92"; ctx.fillRect(ex + 2, ey + 24, ew - 4, 16);
+        } else if (inimigo.tipo === "ronaldo") {
+            if (inimigo.ronaldoModoBola) {
+                ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(ex+ew/2, ey+eh/2, ew/2, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = "#000000"; ctx.fillRect(ex + 10, ey + 10, 8, 8); ctx.fillRect(ex + 4, ey + 22, 6, 6);
+            } else {
+                ctx.fillStyle = "#ffcc80"; ctx.fillRect(ex + 3, ey + 2, ew - 6, 12); ctx.fillStyle = "#111111"; ctx.fillRect(ex + 6, ey + 2, 14, 4);
+                ctx.fillStyle = "#fdd835"; ctx.fillRect(ex + 1, ey + 14, ew - 2, 16); ctx.fillStyle = "#0d47a1"; ctx.fillRect(ex + 1, ey + 30, ew - 2, 14);
+            }
+        } else if (inimigo.tipo === "bitelo") {
+            ctx.fillStyle = "#d7ccc8"; ctx.fillRect(ex + 4, ey + 6, ew - 8, 14); ctx.fillStyle = "#212121"; ctx.fillRect(ex, ey + 20, ew, 24);
+            ctx.fillStyle = "#3e2723"; ctx.fillRect(ex + 4, ey + 44, ew - 8, 14);
+            if (inimigo.hp > 0) { ctx.fillStyle = "#ff0000"; ctx.fillRect(ex, ey - 10, ew, 4); ctx.fillStyle = "#00ff00"; ctx.fillRect(ex, ey - 10, (ew) * (inimigo.hp / inimigo.maxHp), 4); }
+        } else if (inimigo.tipo === "zidane") {
+            ctx.fillStyle = "#0d47a1"; ctx.fillRect(ex + 2, ey + 12, ew - 4, 16); ctx.fillStyle = "#ffffff"; ctx.fillRect(ex + 2, ey + 28, ew - 4, 8);
+            ctx.fillStyle = "#ffcc80"; ctx.fillRect(ex + 4, ey + 2, ew - 8, 10); ctx.fillStyle = "#3e2723"; ctx.fillRect(ex + 3, ey + 5, 2, 7);
+        }
+
+        ctx.strokeStyle = "#000"; ctx.lineWidth = 2; ctx.strokeRect(ex, ey, ew, eh);
+        ctx.restore();
+    }
+
+    // Mario original NES render
+    if (player.piscando === 0 || Math.floor(Date.now() / 70) % 2 === 0) {
+        let mx = player.x, my = player.y, mw = player.width, mh = player.height;
+        let VERMELHO = "#b83400", MARROM = "#b86000", PELE = "#f8b800";
+
+        ctx.save();
+        if (player.olhandoPara === 'esquerda') { ctx.translate(mx + mw/2, my + mh/2); ctx.scale(-1, 1); ctx.translate(-(mx + mw/2), -(my + mh/2)); }
+
+        if (!player.grande) {
+            ctx.fillStyle = VERMELHO; ctx.fillRect(mx + 6, my, 14, 4); ctx.fillRect(mx + 8, my + 4, 10, 2);
+            ctx.fillStyle = MARROM;   ctx.fillRect(mx + 4, my + 6, 6, 6); ctx.fillRect(mx + 6, my + 10, 2, 4);
+            ctx.fillStyle = PELE;     ctx.fillRect(mx + 10, my + 6, 10, 6); ctx.fillRect(mx + 8, my + 10, 12, 4);
+            ctx.fillStyle = MARROM;   ctx.fillRect(mx + 4, my + 14, 14, 10); ctx.fillStyle = VERMELHO; ctx.fillRect(mx + 8, my + 14, 6, 10);   
+            ctx.fillStyle = MARROM;   ctx.fillRect(mx + 4, my + 24, 6, 8); ctx.fillRect(mx + 12, my + 24, 6, 8);
+        } else {
+            ctx.fillStyle = VERMELHO; ctx.fillRect(mx + 6, my, 16, 6); ctx.fillStyle = MARROM;   ctx.fillRect(mx + 4, my + 8, 6, 8);
+            ctx.fillStyle = PELE;     ctx.fillRect(mx + 10, my + 8, 12, 10); ctx.fillStyle = MARROM;   ctx.fillRect(mx + 2, my + 18, 20, 14); 
+            ctx.fillStyle = VERMELHO; ctx.fillRect(mx + 6, my + 18, 12, 16);  ctx.fillStyle = MARROM;   ctx.fillRect(mx + 2, my + 38, 7, 6); ctx.fillRect(mx + 13, my + 38, 7, 6);
+        }
+        ctx.restore();
+
+        // DESENHO DO ESCUDO GIRATÓRIO DA MANSÃO MAROMBA
+        if (player.temEscudo) {
+            ctx.strokeStyle = "#00ffff"; ctx.lineWidth = 3;
+            ctx.beginPath();
+            // Círculo de energia ao redor do centro do jogador
+            ctx.arc(mx + mw/2, my + mh/2, Math.max(mw, mh) - 4, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Partícula de órbita do escudo
+            let px = (mx + mw/2) + Math.cos(anguloEscudo) * (Math.max(mw, mh) - 4);
+            let py = (my + mh/2) + Math.sin(anguloEscudo) * (Math.max(mw, mh) - 4);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(px - 3, py - 3, 6, 6);
+        }
+    }
+
+    ctx.restore();
+}
+
+loop();
+</script>
